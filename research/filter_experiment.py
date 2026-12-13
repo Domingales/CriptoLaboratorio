@@ -4,6 +4,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from research.experiment import features, summarize, millis
+from research.filter_reporting import evaluation_window
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -42,10 +43,11 @@ def paired_months(events, keep):
 def run(root=ROOT):
     pp = root/'docs/filter-experiment-v2-protocol.json'
     protocol = json.loads(pp.read_text())
-    rows=[]; selections=[]
+    rows=[]; selections=[]; review_events=[]
     for path in sorted((root/'results/web').glob('*.json')):
         web=json.loads(path.read_text()); report=web['report']
         symbol, tf=report['symbol'],report['timeframe']
+        review_events.extend(web['events'])
         a=np.load(root/'data'/f'{symbol}_{tf}.npy'); x,_,_,_=features(a)
         train=(a[:,6]>=millis('2023-01-01'))&(a[:,6]<millis('2024-01-01'))
         bounds=x.loc[train,'atr_pct'].quantile([.1,.9]).to_numpy()
@@ -74,7 +76,9 @@ def run(root=ROOT):
                                'chosen_filter':chosen['filter'] if chosen else None,
                                'result':chosen,'reason':None if chosen else 'No candidate passed validation requirements'})
     output={'protocol':protocol,'protocol_sha256':hashlib.sha256(pp.read_bytes()).hexdigest(),
-            'candidates':rows,'selections':selections,'integration':False}
+            'candidates':rows,'selections':selections,'integration':False,
+            'evaluation_window':evaluation_window(
+                protocol, json.loads((root/'docs/protocol.json').read_text()), review_events)}
     target=root/'results/filter-v2';target.mkdir(exist_ok=True)
     (target/'results.json').write_text(json.dumps(output,indent=2,allow_nan=False)+'\n')
     cols=['symbol','timeframe','engine','filter','eligible_on_validation','validation_n','validation_precision',
